@@ -33,8 +33,15 @@ use yii\web\JsExpression;
                 ], ['id' => 'metode-select']) ?>
 
                 <div id="bobot-container" style="display:none;">
-                    <?= $form->field($model, 'bobot_kualitas')->textInput(['type' => 'number']) ?>
-                    <?= $form->field($model, 'bobot_harga')->textInput(['type' => 'number']) ?>
+                    <?= $form->field($model, 'bobot_kualitas')->textInput(['type' => 'number', 'min' => 0, 'max' => 100]) ?>
+                    <?= $form->field($model, 'bobot_harga')->textInput(['type' => 'number', 'min' => 0, 'max' => 100]) ?>
+                    <?= $form->field($model, 'batas_lolos')->textInput([
+                        'type' => 'number',
+                        'min' => 0,
+                        'max' => 100,
+                        'step' => '0.01',
+                        'placeholder' => 'Contoh: 45',
+                    ])->hint('Vendor dengan skor kualitas &le; nilai ini langsung <strong>tidak lolos</strong> dan tidak dihitung rankingnya. Kosongkan jika tidak ingin ada batas minimum.') ?>
                 </div>
             </div>
         </div>

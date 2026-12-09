@@ -796,24 +796,25 @@ $(function () {
             });
         });
 
-        if (selectedItems.length > 0 || selectedRanks.length > 0) {
-            vendors.forEach(function(v) {
-                var newTotal = 0;
-                v.items.forEach(function(pi) {
-                    var isItemSelected = selectedItems.length === 0 || selectedItems.indexOf(pi.item_id.toString()) !== -1;
-                    var iRank = itemRanks[pi.item_id] ? itemRanks[pi.item_id][v.id] : null;
-                    var isRankSelected = selectedRanks.length === 0 || (iRank !== null && selectedRanks.indexOf(iRank.toString()) !== -1);
-                    
-                    if (isItemSelected && isRankSelected) {
-                        var it = _raw.items.find(function(x) { return x.id == pi.item_id; });
-                        if (it && pi.harga_penawaran) {
-                            newTotal += parseFloat(pi.harga_penawaran) * parseFloat(it.qty);
-                        }
+        // Selalu hitung ulang total_harga dari item penawaran masing-masing vendor.
+        // Ini memastikan vendor yang tidak menawar semua item tidak mendapat keuntungan
+        // dari total_harga DB yang lebih kecil (karena item tidak diisi = 0 tidak terhitung).
+        vendors.forEach(function(v) {
+            var newTotal = 0;
+            v.items.forEach(function(pi) {
+                var isItemSelected = selectedItems.length === 0 || selectedItems.indexOf(pi.item_id.toString()) !== -1;
+                var iRank = itemRanks[pi.item_id] ? itemRanks[pi.item_id][v.id] : null;
+                var isRankSelected = selectedRanks.length === 0 || (iRank !== null && selectedRanks.indexOf(iRank.toString()) !== -1);
+
+                if (isItemSelected && isRankSelected) {
+                    var it = _raw.items.find(function(x) { return x.id == pi.item_id; });
+                    if (it && pi.harga_penawaran > 0) {
+                        newTotal += parseFloat(pi.harga_penawaran) * parseFloat(it.qty);
                     }
-                });
-                v.total_harga = newTotal;
+                }
             });
-        }
+            v.total_harga = newTotal;
+        });
 
         // Find lowest total harga (exclude vendors with total_harga = 0)
         var lowestPrice = null;

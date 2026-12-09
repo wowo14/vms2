@@ -13,6 +13,7 @@ use Yii;
  * @property int $metode
  * @property float|null $bobot_kualitas
  * @property float|null $bobot_harga
+ * @property float|null $batas_lolos
  * @property int|null $status
  * @property string|null $created_at
  * @property string|null $updated_at
@@ -41,7 +42,8 @@ class Minikompetisi extends \yii\db\ActiveRecord
             [['judul'], 'required'],
             [['tanggal', 'created_at', 'updated_at'], 'safe'],
             [['metode', 'status', 'created_by'], 'integer'],
-            [['bobot_kualitas', 'bobot_harga'], 'number'],
+            [['bobot_kualitas', 'bobot_harga', 'batas_lolos'], 'number'],
+            [['batas_lolos'], 'number', 'min' => 0, 'max' => 100],
             [['judul'], 'string', 'max' => 255],
         ];
     }
@@ -58,6 +60,7 @@ class Minikompetisi extends \yii\db\ActiveRecord
             'metode' => 'Metode Evaluasi',
             'bobot_kualitas' => 'Bobot Kualitas (%)',
             'bobot_harga' => 'Bobot Harga (%)',
+            'batas_lolos' => 'Batas Minimum Skor Kualitas',
             'status' => 'Status',
             'created_at' => 'Dibuat Pada',
             'updated_at' => 'Diperbarui Pada',
@@ -118,6 +121,7 @@ class Minikompetisi extends \yii\db\ActiveRecord
         if($this->metode==1 || $this->metode==3){
             $this->bobot_kualitas = NULL;
             $this->bobot_harga = NULL;
+            $this->batas_lolos = NULL;
         }
     }
     public function beforeSave($insert)

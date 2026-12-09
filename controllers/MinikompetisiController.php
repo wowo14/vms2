@@ -696,16 +696,49 @@ class MinikompetisiController extends Controller
         // Method 1 & 3: Harga Terendah (Lowest Price takes 100 skor for price)
         // Method 2: Mix quality and price
 
-        $lowest_price = null;
+        // Batas minimum skor kualitas (hanya berlaku pada metode 2).
+        // Vendor dengan total_skor_kualitas <= batas_lolos langsung tidak lolos
+        // dan tidak diikutkan dalam perhitungan ranking.
+        $batas_lolos = ($model->metode == 2 && $model->batas_lolos !== null)
+            ? (float) $model->batas_lolos
+            : null;
+
+        // Pisahkan penawaran yang lolos dan yang tidak lolos kualifikasi kualitas
+        $lolos    = [];
+        $tidakLolos = [];
         foreach ($penawarans as $p) {
-            if ($lowest_price === null || $p->total_harga < $lowest_price) {
-                if ($p->total_harga > 0) { // Avoid zero price
+            if ($batas_lolos !== null && $p->total_skor_kualitas <= $batas_lolos) {
+                $tidakLolos[] = $p;
+            } else {
+                $lolos[] = $p;
+            }
+        }
+
+        // Tandai penawaran yang tidak lolos: ranking = 0, is_winner = 0, skor_akhir = 0
+        foreach ($tidakLolos as $p) {
+            $p->total_skor_harga = 0;
+            $p->total_skor_akhir = 0;
+            $p->ranking = 0;
+            $p->is_winner = 0;
+            $p->save(false);
+        }
+
+        // Jika tidak ada penawaran yang lolos, selesai
+        if (empty($lolos)) {
+            return;
+        }
+
+        // Cari harga terendah hanya dari penawaran yang lolos
+        $lowest_price = null;
+        foreach ($lolos as $p) {
+            if ($p->total_harga > 0) {
+                if ($lowest_price === null || $p->total_harga < $lowest_price) {
                     $lowest_price = $p->total_harga;
                 }
             }
         }
 
-        foreach ($penawarans as $p) {
+        foreach ($lolos as $p) {
             $skor_harga = 0;
             if ($p->total_harga > 0 && $lowest_price > 0) {
                 $skor_harga = ($lowest_price / $p->total_harga) * 100; // standard procurement relative formula
@@ -723,14 +756,15 @@ class MinikompetisiController extends Controller
             $p->save(false);
         }
 
-        // Rank them
-        $penawarans = MinikompetisiPenawaran::find()
-            ->where(['minikompetisi_id' => $model->id])
+        // Rank hanya dari penawaran yang lolos (skor_akhir DESC)
+        $lolosIds = array_map(fn($p) => $p->id, $lolos);
+        $rankedPenawarans = MinikompetisiPenawaran::find()
+            ->where(['id' => $lolosIds])
             ->orderBy(['total_skor_akhir' => SORT_DESC])
             ->all();
 
         $rank = 1;
-        foreach ($penawarans as $p) {
+        foreach ($rankedPenawarans as $p) {
             $p->ranking = $rank++;
             $p->is_winner = ($p->ranking === 1) ? 1 : 0;
             $p->save(false);
