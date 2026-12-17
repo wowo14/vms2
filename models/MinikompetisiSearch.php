@@ -10,6 +10,14 @@ use yii\data\ActiveDataProvider;
  */
 class MinikompetisiSearch extends Minikompetisi
 {
+    public function range($d, $type) { //filter condition date between
+        if ($d !== null) {
+            $dates = explode(' - ', $d); //return array
+            if ((bool) strtotime($dates[0]) && (bool) strtotime($dates[1])) {
+                return $type == 's' ? $dates[0] . ' 00:00:00' : $dates[1] . ' 23:59:59';
+            }
+        }
+    }
     /**
      * {@inheritdoc}
      */
