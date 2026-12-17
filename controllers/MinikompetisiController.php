@@ -38,7 +38,9 @@ class MinikompetisiController extends Controller
             'verbs' => [
                 'class' => VerbFilter::class,
                 'actions' => [
-                    'delete' => ['POST'],
+                    'delete'        => ['POST'],
+                    'delete-item'   => ['POST'],
+                    'delete-vendor' => ['POST'],
                 ],
             ],
         ];
@@ -132,42 +134,59 @@ class MinikompetisiController extends Controller
         if ($model->load(Yii::$app->request->post())) {
             $model->updated_at = date('Y-m-d H:i:s');
             if ($model->save()) {
-                // handle items
-                $items = Yii::$app->request->post('MinikompetisiItem', []);
-                $itemIds = array_filter(array_column($items, 'id'));
-                MinikompetisiItem::deleteAll(['AND', ['minikompetisi_id' => $model->id], ['NOT IN', 'id', $itemIds]]);
+                $transaction = Yii::$app->db->beginTransaction();
+                try {
+                    // ── Handle items: upsert saja, tidak ada delete ──
+                    // Item yang tidak ada di form dibiarkan apa adanya.
+                    $items = Yii::$app->request->post('MinikompetisiItem', []);
+                    foreach ($items as $itemData) {
+                        if (empty($itemData['nama_produk'])) continue;
 
-                foreach ($items as $itemData) {
-                    if (!empty($itemData['nama_produk'])) {
-                        $item = !empty($itemData['id']) ? MinikompetisiItem::findOne($itemData['id']) : new MinikompetisiItem();
+                        $item = (!empty($itemData['id']))
+                            ? (MinikompetisiItem::findOne($itemData['id']) ?? new MinikompetisiItem())
+                            : new MinikompetisiItem();
+
                         $item->minikompetisi_id = $model->id;
-                        $item->nama_produk = $itemData['nama_produk'];
-                        $item->qty = $itemData['qty'];
-                        $item->satuan = $itemData['satuan'];
-                        $item->harga_hps = str_replace(',', '', $itemData['harga_hps'] ?? 0);
-                        $item->harga_existing = str_replace(',', '', $itemData['harga_existing'] ?? 0);
-                        $item->link_katalog = $itemData['link_katalog'] ?? null;
+                        $item->nama_produk      = $itemData['nama_produk'];
+                        $item->qty              = $itemData['qty'];
+                        $item->satuan           = $itemData['satuan'];
+                        $item->harga_hps        = str_replace(',', '', $itemData['harga_hps']      ?? 0);
+                        $item->harga_existing   = str_replace(',', '', $itemData['harga_existing'] ?? 0);
+                        $item->link_katalog     = $itemData['link_katalog'] ?? null;
                         $item->save();
                     }
-                }
 
-                // handle vendors
-                $vendors = Yii::$app->request->post('MinikompetisiVendor', []);
-                $vendorIds = array_filter(array_column($vendors, 'id'));
-                MinikompetisiVendor::deleteAll(['AND', ['minikompetisi_id' => $model->id], ['NOT IN', 'id', $vendorIds]]);
+                    // ── Handle vendors: upsert saja, tidak ada delete ──
+                    // Vendor yang tidak ada di form dibiarkan — penawaran yang sudah masuk tetap aman.
+                    $vendors = Yii::$app->request->post('MinikompetisiVendor', []);
+                    foreach ($vendors as $vendorData) {
+                        if (empty($vendorData['nama_vendor'])) continue;
 
-                foreach ($vendors as $vendorData) {
-                    if (!empty($vendorData['nama_vendor'])) {
-                        $vendor = !empty($vendorData['id']) ? MinikompetisiVendor::findOne($vendorData['id']) : new MinikompetisiVendor();
+                        $vendor = (!empty($vendorData['id']))
+                            ? (MinikompetisiVendor::findOne($vendorData['id']) ?? new MinikompetisiVendor())
+                            : new MinikompetisiVendor();
+
                         $vendor->minikompetisi_id = $model->id;
-                        $vendor->nama_vendor = $vendorData['nama_vendor'];
-                        $vendor->email_vendor = $vendorData['email_vendor'];
+                        $vendor->nama_vendor      = $vendorData['nama_vendor'];
+                        $vendor->email_vendor     = $vendorData['email_vendor'];
                         $vendor->save();
                     }
-                }
 
-                Yii::$app->session->setFlash('success', 'Minikompetisi berhasil diupdate.');
-                return $this->redirect(['view', 'id' => $model->id]);
+                    // ── Recalculate ranking ──
+                    // Diperlukan karena metode, bobot, atau batas_lolos mungkin berubah.
+                    $model->refresh();
+                    if (!empty($model->minikompetisiPenawarans)) {
+                        $this->calculateRanking($model);
+                    }
+
+                    $transaction->commit();
+                    Yii::$app->session->setFlash('success', 'Minikompetisi berhasil diupdate.');
+                    return $this->redirect(['view', 'id' => $model->id]);
+
+                } catch (\Exception $e) {
+                    $transaction->rollBack();
+                    Yii::$app->session->setFlash('error', 'Gagal menyimpan: ' . $e->getMessage());
+                }
             }
         }
 
@@ -181,6 +200,101 @@ class MinikompetisiController extends Controller
         $this->findModel($id)->delete();
         Yii::$app->session->setFlash('success', 'Data berhasil dihapus.');
         return $this->redirect(['index']);
+    }
+
+    /**
+     * Hapus satu item produk secara eksplisit.
+     * Jika item masih ada penawaran yang masuk, tidak bisa dihapus.
+     */
+    public function actionDeleteItem($id)
+    {
+        Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+
+        $item = MinikompetisiItem::findOne($id);
+        if (!$item) {
+            return ['success' => false, 'message' => 'Item tidak ditemukan.'];
+        }
+
+        $mkId = $item->minikompetisi_id;
+
+        // Cek apakah ada penawaran yang sudah masuk untuk item ini
+        $adaPenawaran = MinikompetisiPenawaranItem::find()
+            ->where(['item_id' => $id])
+            ->andWhere(['>', 'harga_penawaran', 0])
+            ->exists();
+
+        if ($adaPenawaran) {
+            return [
+                'success' => false,
+                'message' => 'Item tidak bisa dihapus karena sudah ada penawaran masuk dari vendor. Hapus penawaran terkait terlebih dahulu.',
+            ];
+        }
+
+        // Aman dihapus — hapus penawaran_item kosong (harga=0) jika ada, lalu item
+        MinikompetisiPenawaranItem::deleteAll(['item_id' => $id]);
+        $item->delete();
+
+        return ['success' => true, 'message' => 'Item berhasil dihapus.', 'minikompetisi_id' => $mkId];
+    }
+
+    /**
+     * Hapus satu vendor secara eksplisit.
+     * Jika vendor sudah pernah memasukkan penawaran, tidak bisa dihapus — harus melalui konfirmasi paksa.
+     */
+    public function actionDeleteVendor($id)
+    {
+        Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
+
+        $vendor = MinikompetisiVendor::findOne($id);
+        if (!$vendor) {
+            return ['success' => false, 'message' => 'Vendor tidak ditemukan.'];
+        }
+
+        $mkId  = $vendor->minikompetisi_id;
+        $force = (bool) Yii::$app->request->post('force', false);
+
+        // Cek apakah vendor sudah punya penawaran
+        $adaPenawaran = MinikompetisiPenawaran::find()
+            ->where(['minikompetisi_id' => $mkId, 'vendor_id' => $id])
+            ->exists();
+
+        if ($adaPenawaran && !$force) {
+            return [
+                'success'      => false,
+                'has_penawaran' => true,
+                'message'      => 'Vendor ini sudah memiliki data penawaran. Hapus beserta semua penawaran?',
+            ];
+        }
+
+        $transaction = Yii::$app->db->beginTransaction();
+        try {
+            if ($adaPenawaran) {
+                // Hapus semua data turunan vendor ini
+                $penawarans = MinikompetisiPenawaran::find()
+                    ->where(['minikompetisi_id' => $mkId, 'vendor_id' => $id])
+                    ->all();
+                foreach ($penawarans as $pen) {
+                    MinikompetisiPenawaranItem::deleteAll(['penawaran_id' => $pen->id]);
+                    $pen->delete();
+                }
+                QuotationVersion::deleteAll(['minikompetisi_id' => $mkId, 'vendor_id' => $id]);
+            }
+
+            $vendor->delete();
+
+            // Recalculate ranking setelah vendor dihapus
+            $mk = $this->findModel($mkId);
+            if (!empty($mk->minikompetisiPenawarans)) {
+                $this->calculateRanking($mk);
+            }
+
+            $transaction->commit();
+            return ['success' => true, 'message' => 'Vendor beserta penawaran berhasil dihapus.', 'minikompetisi_id' => $mkId];
+
+        } catch (\Exception $e) {
+            $transaction->rollBack();
+            return ['success' => false, 'message' => 'Gagal: ' . $e->getMessage()];
+        }
     }
 
     /**
@@ -873,33 +987,81 @@ class MinikompetisiController extends Controller
         $vendors = $model->minikompetisiVendors;
         $penawarans = $model->minikompetisiPenawarans;
 
+        $isKualitasHarga = ($model->metode == 2);
+        $batas_lolos     = ($isKualitasHarga && $model->batas_lolos !== null)
+                            ? (float) $model->batas_lolos
+                            : null;
+        $bobot_h = $isKualitasHarga ? (float) $model->bobot_harga / 100   : 1.0;
+        $bobot_k = $isKualitasHarga ? (float) $model->bobot_kualitas / 100 : 0.0;
         // Prepare ranking data per item
         $itemRankings = [];
         $maxRank = 0;
 
         foreach ($items as $item) {
-            // Get all penawaran items for this item
-            $itemPenawarans = [];
+            $lolos     = [];
+            $tidakLolos = [];
+
             foreach ($penawarans as $penawaran) {
                 foreach ($penawaran->minikompetisiPenawaranItems as $pItem) {
-                    if ($pItem->item_id == $item->id) {
-                        // Only include if harga > 0
-                        if ($pItem->harga_penawaran > 0) {
-                            $itemPenawarans[] = [
-                                'vendor' => $penawaran->vendor,
-                                'harga' => $pItem->harga_penawaran,
-                                'skor_kualitas' => $pItem->skor_kualitas,
-                                'keterangan' => $pItem->keterangan,
-                            ];
-                        }
+                    if ($pItem->item_id != $item->id || $pItem->harga_penawaran <= 0) {
+                        continue;
+                    }
+
+                    $entry = [
+                        'vendor'        => $penawaran->vendor,
+                        'harga'         => (float) $pItem->harga_penawaran,
+                        'skor_kualitas' => (float) $pItem->skor_kualitas,
+                        'keterangan'    => $pItem->keterangan,
+                        'tidak_lolos'   => false,
+                    ];
+
+                    // Untuk metode 2: saring berdasarkan batas_lolos
+                    if ($isKualitasHarga && $batas_lolos !== null
+                        && $entry['skor_kualitas'] <= $batas_lolos
+                    ) {
+                        $entry['tidak_lolos'] = true;
+                        $tidakLolos[] = $entry;
+                    } else {
+                        $lolos[] = $entry;
                     }
                 }
             }
 
-            // Sort by harga (ascending) for lowest price first
-            usort($itemPenawarans, function ($a, $b) {
-                return $a['harga'] <=> $b['harga'];
-            });
+            if ($isKualitasHarga) {
+                // Hitung skor_harga relatif dari vendor yang lolos saja
+                $hargaMin = null;
+                foreach ($lolos as $e) {
+                    if ($hargaMin === null || $e['harga'] < $hargaMin) {
+                        $hargaMin = $e['harga'];
+                    }
+                }
+                foreach ($lolos as &$e) {
+                    $skorHarga = ($hargaMin > 0) ? ($hargaMin / $e['harga']) * 100 : 0;
+                    $e['skor_harga'] = round($skorHarga, 2);
+                    $e['skor_akhir'] = round(($skorHarga * $bobot_h) + ($e['skor_kualitas'] * $bobot_k), 4);
+                }
+                unset($e);
+
+                // Sort: skor_akhir DESC (kualitas + harga terbaik)
+                usort($lolos, function ($a, $b) {
+                    return $b['skor_akhir'] <=> $a['skor_akhir'];
+                });
+
+                // Vendor tidak lolos tetap ditampilkan paling bawah (informatif)
+                foreach ($tidakLolos as &$e) {
+                    $e['skor_harga'] = 0;
+                    $e['skor_akhir'] = 0;
+                }
+                unset($e);
+
+                $itemPenawarans = array_merge($lolos, $tidakLolos);
+            } else {
+                // Metode 1 / 3: sort harga ascending saja
+                $itemPenawarans = $lolos;
+                usort($itemPenawarans, function ($a, $b) {
+                    return $a['harga'] <=> $b['harga'];
+                });
+            }
 
             // Assign rankings
             $ranked = [];
@@ -913,18 +1075,19 @@ class MinikompetisiController extends Controller
             }
 
             $itemRankings[$item->id] = [
-                'item' => $item,
+                'item'     => $item,
                 'rankings' => $ranked,
             ];
         }
 
         return $this->render('viewrangking', [
-            'model' => $model,
-            'items' => $items,
-            'vendors' => $vendors,
-            'penawarans' => $penawarans,
+            'model'        => $model,
+            'items'        => $items,
+            'vendors'      => $vendors,
+            'penawarans'   => $penawarans,
             'itemRankings' => $itemRankings,
-            'maxRank' => $maxRank,
+            'maxRank'      => $maxRank,
+            'batas_lolos'  => $batas_lolos,
         ]);
     }
     public function actionExportExcel($id)

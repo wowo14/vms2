@@ -360,18 +360,27 @@ $konsolidasiUrl = Url::to(['konsolidasi', 'id' => $model->id]);
                                 <th>Satuan</th>
                                 <th>HPS (Satuan)</th>
                                 <th>Existing</th>
+                                <th width="60"></th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php $no = 1;
                             foreach ($items as $item): ?>
-                                <tr>
+                                <tr id="item-row-<?= $item->id ?>">
                                     <td><?= $no++ ?></td>
                                     <td><?= Html::encode($item->nama_produk) ?></td>
                                     <td><?= $item->qty ?></td>
                                     <td><?= Html::encode($item->satuan) ?></td>
                                     <td><?= Yii::$app->formatter->asCurrency($item->harga_hps) ?></td>
                                     <td><?= Yii::$app->formatter->asCurrency($item->harga_existing) ?></td>
+                                    <td class="text-center">
+                                        <button class="btn btn-xs btn-outline-danger btn-delete-item"
+                                                data-id="<?= $item->id ?>"
+                                                data-nama="<?= Html::encode($item->nama_produk) ?>"
+                                                title="Hapus item ini">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -399,6 +408,7 @@ $konsolidasiUrl = Url::to(['konsolidasi', 'id' => $model->id]);
                                 <th>Skor Kualitas</th>
                                 <th>Skor Akhir</th>
                                 <th></th>
+                                <th width="60"></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -416,8 +426,7 @@ $konsolidasiUrl = Url::to(['konsolidasi', 'id' => $model->id]);
                                             <?php else: ?><span class="badge-rank rank-n"><?= $p->ranking ?></span>
                                             <?php endif; ?>
                                         </td>
-                                        <td><?= Html::encode($p->vendor->nama_vendor) ?></td>
-                                        <td class="text-right"><?= Yii::$app->formatter->asCurrency($p->total_harga) ?></td>
+                                        <td><?= Html::encode($p->vendor->nama_vendor ?? '(vendor dihapus)') ?></td>                                        <td class="text-right"><?= Yii::$app->formatter->asCurrency($p->total_harga) ?></td>
                                         <td class="text-right"><?= round($p->total_skor_harga, 2) ?></td>
                                         <td class="text-right"><?= round($p->total_skor_kualitas, 2) ?></td>
                                         <td class="text-right font-weight-bold"><?= round($p->total_skor_akhir, 2) ?></td>
@@ -434,6 +443,14 @@ $konsolidasiUrl = Url::to(['konsolidasi', 'id' => $model->id]);
                                                     'title' => 'Isi Form Trial'
                                                 ]) ?>
                                             <?php endif; ?>
+                                        </td>
+                                        <td class="text-center">
+                                            <button class="btn btn-xs btn-outline-danger btn-delete-vendor"
+                                                    data-id="<?= $p->vendor_id ?>"
+                                                    data-nama="<?= Html::encode($p->vendor->nama_vendor ?? 'vendor ini') ?>"
+                                                    title="Hapus vendor beserta penawaran">
+                                                <i class="fas fa-user-times"></i>
+                                            </button>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -1326,4 +1343,171 @@ $(function () {
 JS;
 
 $this->registerJs($script);
+?>
+
+<!-- ═══════════ MODAL HAPUS ITEM ═══════════ -->
+<div class="modal fade" id="modalHapusItem" tabindex="-1" role="dialog">
+    <div class="modal-dialog modal-sm" role="document">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title"><i class="fas fa-trash mr-1"></i> Hapus Item</h5>
+                <button type="button" class="close text-white" data-dismiss="modal"><span>&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <p>Hapus item <strong id="hapus-item-nama"></strong>?</p>
+                <p class="text-muted small mb-0">Item hanya bisa dihapus jika belum ada penawaran masuk.</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Batal</button>
+                <button type="button" class="btn btn-danger" id="btn-konfirmasi-hapus-item">
+                    <i class="fas fa-trash"></i> Ya, Hapus
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════ MODAL HAPUS VENDOR ═══════════ -->
+<div class="modal fade" id="modalHapusVendor" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title"><i class="fas fa-user-times mr-1"></i> Hapus Vendor</h5>
+                <button type="button" class="close text-white" data-dismiss="modal"><span>&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <div id="hapus-vendor-msg-awal">
+                    <p>Hapus vendor <strong id="hapus-vendor-nama"></strong>?</p>
+                    <p class="text-muted small mb-0">Jika vendor sudah memiliki penawaran, semua data penawaran vendor ini akan ikut terhapus permanen.</p>
+                </div>
+                <div id="hapus-vendor-msg-konfirmasi" style="display:none;">
+                    <div class="alert alert-danger">
+                        <i class="fas fa-exclamation-triangle"></i>
+                        <strong>Vendor ini sudah memiliki data penawaran.</strong><br>
+                        Semua penawaran dan riwayat versi vendor ini akan <strong>dihapus permanen</strong>.<br>
+                        Apakah Anda yakin?
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Batal</button>
+                <button type="button" class="btn btn-danger" id="btn-konfirmasi-hapus-vendor">
+                    <i class="fas fa-user-times"></i> Ya, Hapus
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php
+$csrfToken = Yii::$app->request->csrfToken;
+$csrfParam = Yii::$app->request->csrfParam;
+$urlDeleteItem   = \yii\helpers\Url::to(['minikompetisi/delete-item']);
+$urlDeleteVendor = \yii\helpers\Url::to(['minikompetisi/delete-vendor']);
+$jsDelete = <<<JS
+
+/* ─── HAPUS ITEM ─── */
+var _hapusItemId   = null;
+
+$(document).on('click', '.btn-delete-item', function() {
+    _hapusItemId = $(this).data('id');
+    $('#hapus-item-nama').text($(this).data('nama'));
+    _showModal('modalHapusItem');
+});
+
+$('#btn-konfirmasi-hapus-item').on('click', function() {
+    if (!_hapusItemId) return;
+    var btn = $(this).prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Menghapus...');
+    $.post('$urlDeleteItem', {
+        '$csrfParam': '$csrfToken',
+        id: _hapusItemId
+    }, function(res) {
+        btn.prop('disabled', false).html('<i class="fas fa-trash"></i> Ya, Hapus');
+        _hideModal('modalHapusItem');
+        if (res.success) {
+            $('#item-row-' + _hapusItemId).fadeOut(300, function(){ $(this).remove(); });
+            _toastSuccess(res.message || 'Item berhasil dihapus.');
+        } else {
+            _toastError(res.message || 'Gagal menghapus item.');
+        }
+        _hapusItemId = null;
+    }, 'json').fail(function() {
+        btn.prop('disabled', false).html('<i class="fas fa-trash"></i> Ya, Hapus');
+        _toastError('Terjadi kesalahan jaringan.');
+    });
+});
+
+/* ─── HAPUS VENDOR ─── */
+var _hapusVendorId       = null;
+var _hapusVendorForce    = false;
+
+$(document).on('click', '.btn-delete-vendor', function() {
+    _hapusVendorId    = $(this).data('id');
+    _hapusVendorForce = false;
+    $('#hapus-vendor-nama').text($(this).data('nama'));
+    $('#hapus-vendor-msg-awal').show();
+    $('#hapus-vendor-msg-konfirmasi').hide();
+    _showModal('modalHapusVendor');
+});
+
+$('#btn-konfirmasi-hapus-vendor').on('click', function() {
+    if (!_hapusVendorId) return;
+    var btn = $(this).prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Menghapus...');
+    $.post('$urlDeleteVendor', {
+        '$csrfParam': '$csrfToken',
+        id: _hapusVendorId,
+        force: _hapusVendorForce ? 1 : 0
+    }, function(res) {
+        btn.prop('disabled', false).html('<i class="fas fa-user-times"></i> Ya, Hapus');
+        if (res.success) {
+            _hideModal('modalHapusVendor');
+            _toastSuccess(res.message || 'Vendor berhasil dihapus.');
+            setTimeout(function(){ location.reload(); }, 800);
+        } else if (res.has_penawaran) {
+            // Tampilkan konfirmasi paksa
+            _hapusVendorForce = true;
+            $('#hapus-vendor-msg-awal').hide();
+            $('#hapus-vendor-msg-konfirmasi').show();
+        } else {
+            _hideModal('modalHapusVendor');
+            _toastError(res.message || 'Gagal menghapus vendor.');
+        }
+    }, 'json').fail(function() {
+        btn.prop('disabled', false).html('<i class="fas fa-user-times"></i> Ya, Hapus');
+        _toastError('Terjadi kesalahan jaringan.');
+    });
+});
+
+/* ─── Helper: modal show/hide kompatibel BS4 & BS5 ─── */
+function _showModal(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        (new bootstrap.Modal(el)).show();
+    } else if (typeof \$ !== 'undefined' && \$.fn.modal) {
+        \$(el).modal('show');
+    }
+}
+function _hideModal(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    if (typeof bootstrap !== 'undefined') {
+        var m = bootstrap.Modal.getInstance(el);
+        if (m) m.hide();
+    } else if (typeof \$ !== 'undefined' && \$.fn.modal) {
+        \$(el).modal('hide');
+    }
+}
+
+/* ─── Helper: toast notifikasi ─── */
+function _toastSuccess(msg) {
+    if (typeof toastr !== 'undefined') { toastr.success(msg); return; }
+    alert('✓ ' + msg);
+}
+function _toastError(msg) {
+    if (typeof toastr !== 'undefined') { toastr.error(msg); return; }
+    alert('✗ ' + msg);
+}
+JS;
+$this->registerJs($jsDelete);
 ?>
