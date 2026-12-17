@@ -54,14 +54,15 @@ class MinikompetisiSearch extends Minikompetisi
 
         $query->andFilterWhere([
             'id' => $this->id,
-            'tanggal' => $this->tanggal,
+            // 'tanggal' => $this->tanggal,
             'metode' => $this->metode,
             'bobot_kualitas' => $this->bobot_kualitas,
             'bobot_harga' => $this->bobot_harga,
             'status' => $this->status,
         ]);
 
-        $query->andFilterWhere(['ilike', 'judul', $this->judul]);
+        $query->andFilterWhere(['like', 'judul', $this->judul])
+        ->andFilterWhere(['between', 'datetime(tanggal)', ($this->range($this->tanggal, 's')), ($this->range($this->tanggal, 'e'))]);
 
         return $dataProvider;
     }

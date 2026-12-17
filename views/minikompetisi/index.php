@@ -23,7 +23,23 @@ $this->params['breadcrumbs'][] = $this->title;
                 ['class' => 'yii\grid\SerialColumn'],
 
                 'judul',
-                'tanggal:date',
+                [
+                'class' => '\kartik\grid\DataColumn',
+                'attribute' => 'tanggal',
+                'filterType' => \kartik\grid\GridView::FILTER_DATE_RANGE,
+                'filterWidgetOptions' => ([
+                    'attribute' => 'only_date',
+                    'presetDropdown' => true,
+                    'convertFormat' => false,
+                    'pluginOptions' => [
+                        'separator' => ' - ',
+                        'format' => 'YYYY-MM-DD',
+                        'locale' => [
+                            'format' => 'YYYY-MM-DD'
+                        ],
+                    ],
+                ]),
+            ],
                 [
                     'attribute' => 'metode',
                     'value' => function ($model) {

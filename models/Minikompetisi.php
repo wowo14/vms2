@@ -25,6 +25,8 @@ use Yii;
  */
 class Minikompetisi extends \yii\db\ActiveRecord
 {
+    use GeneralModelsTrait;
+
     /**
      * {@inheritdoc}
      */
