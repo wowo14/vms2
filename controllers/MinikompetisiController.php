@@ -206,10 +206,11 @@ class MinikompetisiController extends Controller
      * Hapus satu item produk secara eksplisit.
      * Jika item masih ada penawaran yang masuk, tidak bisa dihapus.
      */
-    public function actionDeleteItem($id)
+    public function actionDeleteItem()
     {
         Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 
+        $id   = (int) Yii::$app->request->post('id');
         $item = MinikompetisiItem::findOne($id);
         if (!$item) {
             return ['success' => false, 'message' => 'Item tidak ditemukan.'];
@@ -241,10 +242,11 @@ class MinikompetisiController extends Controller
      * Hapus satu vendor secara eksplisit.
      * Jika vendor sudah pernah memasukkan penawaran, tidak bisa dihapus — harus melalui konfirmasi paksa.
      */
-    public function actionDeleteVendor($id)
+    public function actionDeleteVendor()
     {
         Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
 
+        $id     = (int) Yii::$app->request->post('id');
         $vendor = MinikompetisiVendor::findOne($id);
         if (!$vendor) {
             return ['success' => false, 'message' => 'Vendor tidak ditemukan.'];
